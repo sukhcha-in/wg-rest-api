@@ -10,6 +10,10 @@ servers:
 tags:
   - name: client
     description: all operations with clients of your server
+  - name: server
+    description: information about your WireGuard server
+security:
+  - bearerAuth: []
 paths:
   /clients:
     get:
@@ -33,7 +37,21 @@ paths:
       tags:
         - client
       summary: Create new client
-      description: Create new client
+      description: >-
+        Create new client. The server generates all networking fields
+        (keys, addresses, etc.) automatically. The request body is optional
+        and, if provided, is stored verbatim in the resulting client's
+        `data` field.
+      requestBody:
+        description: Arbitrary data to store alongside the new client
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewClient'
+            example:
+              name: John's iPhone
+              params1: value1
       responses:
         '201':
           description: Successful operation
@@ -43,13 +61,42 @@ paths:
                 $ref: '#/components/schemas/Client'
         '403':
           description: authorization error
- 
+
   /clients/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: >-
+          id of the client, or its name (the `data.name` value set when the
+          client was created). A purely numeric value is looked up as an id;
+          any other value is matched against the client's `data.name` field.
+        schema:
+          type: string
+          example: '10'
+
     get:
       tags:
         - client
       summary: get client
-      description: get client
+      description: >-
+        Get a specific client by id or name. By default returns the client
+        as JSON, but a QR code image or a ready-to-use .conf file can be
+        requested instead via the `format` query parameter.
+      parameters:
+        - name: format
+          in: query
+          required: false
+          description: >-
+            When set to `qr`, returns a PNG QR code of the client config
+            (content-type `image/png`). When set to `conf`, returns a plain
+            text WireGuard config file (content-type `text/plain`). When
+            omitted, returns the client as JSON.
+          schema:
+            type: string
+            enum:
+              - json
+              - conf
       responses:
         '200':
           description: Successful operation
@@ -57,22 +104,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Client'
+            image/png:
+              schema:
+                type: string
+                format: binary
+            text/plain:
+              schema:
+                type: string
         '403':
           description: authorization error
         '404':
           description: client not found
 
-    put:
+    patch:
       tags:
         - client
       summary: update client
-      description: update client
+      description: >-
+        Update specific fields of a client, looked up by id or name. The
+        `enable` field can be used
+        to enable or disable the client without removing it from the
+        server. If the `data` field is sent, it is merged into the
+        existing `data` object, unless an empty object is sent
+        intentionally, in which case `data` is fully overwritten.
       requestBody:
-        description: update client
+        description: fields to update on the client
         content:
           application/json:
             schema:
-              $ref: '#components/schemas/ClientUpdate'
+              $ref: '#/components/schemas/ClientUpdate'
+            example:
+              address: 10.8.0.16/29
+              enable: false
+              data:
+                name: John's iPhone
         required: true
       responses:
         '200':
@@ -81,6 +146,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Client'
+        '400':
+          description: validation error
         '403':
           description: authorization error
         '404':
@@ -89,38 +156,81 @@ paths:
     delete:
       tags:
         - client
-      summary: delete lient
-      description: delete client
+      summary: delete client
+      description: delete client, looked up by id or name
       responses:
-        '201':
+        '200':
           description: Successful operation
         '403':
           description: authorization error
         '404':
           description: client not found
 
+  /server:
+    get:
+      tags:
+        - server
+      summary: get server info
+      description: get information about your WireGuard server
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Server'
+        '403':
+          description: authorization error
+
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: >-
+        Bearer token configured via the AUTH_TOKEN (or AUTH_DIGEST_TOKEN)
+        environment variable.
+
   schemas:
+    NewClient:
+      type: object
+      description: >-
+        Arbitrary key/value data for the new client. The entire request
+        body is stored as-is in the resulting client's `data` field; it is
+        not validated or restricted to specific properties.
+      additionalProperties: true
+      example:
+        name: John's iPhone
+        params1: value1
+
     ClientUpdate:
       type: object
       properties:
-          address:
-            type: string
-            example: 10.8.0.16/29
-          private_key:
-            type: string
-            example: private_key
-          preshared_key:
-            type: string
-            example: preshared_key
-          public_key:
-            type: string
-            example: public_key
-          enable:
-            type: boolean
-            example: true
-          data:
-            type: object
+        address:
+          type: string
+          format: ipv4
+          example: 10.8.0.16/29
+        address_ipv6:
+          type: string
+          format: ipv6
+        private_key:
+          type: string
+          example: private_key
+        public_key:
+          type: string
+          example: public_key
+        preshared_key:
+          type: string
+          example: preshared_key
+        allowed_ips:
+          type: string
+          example: 0.0.0.0/0, ::/0
+        enable:
+          type: boolean
+          example: true
+        data:
+          type: object
+      additionalProperties: false
 
     Client:
       type: object
@@ -135,9 +245,15 @@ components:
         address:
           type: string
           example: 10.8.0.16/29
+        address_ipv6:
+          type: string
+          example: fd00::2/64
         private_key:
           type: string
           example: private_key
+        public_key:
+          type: string
+          example: public_key
         preshared_key:
           type: string
           example: preshared_key
@@ -174,3 +290,46 @@ components:
               example: 22222
         data:
           type: object
+
+    Server:
+      type: object
+      properties:
+        server:
+          type: object
+          properties:
+            private_key:
+              type: string
+              example: server_private_key
+            public_key:
+              type: string
+              example: server_public_key
+            address:
+              type: string
+              example: 10.8.0.1
+            address_ipv6:
+              type: string
+              example: fdcc:ad94:bacf:61a4::cafe:1
+        clients_count:
+          type: integer
+          example: 3
+        available_clients_count:
+          type: integer
+          example: 16777214
+        dns:
+          type: string
+          example: 1.1.1.1
+        host:
+          type: string
+          example: your_domain.com
+        allowed_ips:
+          type: string
+          example: 0.0.0.0/0, ::/0
+        persistent_keepalive:
+          type: integer
+          example: 0
+        port:
+          type: string
+          example: '51820'
+        connecting_client_limit:
+          type: integer
+          example: 24

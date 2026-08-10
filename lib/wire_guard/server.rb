@@ -34,13 +34,16 @@ module WireGuard
     def config(id)
       configs_empty_validation!
 
-      @configs[id] or raise Errors::ConfigNotFoundError
+      key = find_config_key(id)
+
+      (key && configs[key]) or raise Errors::ConfigNotFoundError
     end
 
     def delete_config(id)
       configs_empty_validation!
 
-      result = json_config['configs'].delete(id)
+      key = find_config_key(id)
+      result = key && json_config['configs'].delete(key)
 
       raise Errors::ConfigNotFoundError if result.nil?
 
@@ -50,18 +53,23 @@ module WireGuard
 
     def update_config(id, config_params) # rubocop:disable Metrics/AbcSize
       configs_empty_validation!
-      config_address_validation!(id, config_params)
 
-      updated_config = json_config['configs'][id]
+      key = find_config_key(id)
+
+      raise Errors::ConfigNotFoundError if key.nil?
+
+      config_address_validation!(key, config_params)
+
+      updated_config = json_config['configs'][key]
 
       raise Errors::ConfigNotFoundError if updated_config.nil?
 
-      json_config['configs'][id] = merge_config(updated_config, config_params)
+      json_config['configs'][key] = merge_config(updated_config, config_params)
 
       dump_json_config(json_config)
       dump_wireguard_config
 
-      json_config['configs'][id]
+      json_config['configs'][key]
     end
 
     private
@@ -144,6 +152,14 @@ module WireGuard
 
     def build_new_config(configs, params)
       ClientConfigBuilder.new(configs, params).config
+    end
+
+    def find_config_key(id)
+      return id if id.to_s.match?(/\A\d+\z/)
+
+      configs.except('last_id', 'last_address').find do |_key, config|
+        config.is_a?(Hash) && config.dig('data', 'name') == id
+      end&.first
     end
 
     def merge_config(updated_config, config_params)
