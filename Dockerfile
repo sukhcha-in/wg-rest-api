@@ -13,7 +13,8 @@ RUN apk add --no-cache \
     dumb-init \
     iptables \
     iptables-legacy \
-    wireguard-tools
+    wireguard-tools \
+    curl
 
 # Use iptables-legacy
 RUN update-alternatives --install \
