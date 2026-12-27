@@ -20,8 +20,10 @@ RUN apk add --no-cache \
 # such as Ubuntu 26.04 no longer load, and a container cannot load modules:
 # wg-quick's PostUp then fails and it deletes wg0. nf_tables is what the host
 # already runs for Docker, so nothing has to change on the host.
-RUN iptables --version | grep -q nf_tables \
-    && ip6tables --version | grep -q nf_tables
+# Checked by the link target, not `iptables --version`: that talks to the
+# kernel, which fails under emulation when building for another architecture.
+RUN readlink -f /usr/sbin/iptables | grep -q xtables-nft-multi \
+    && readlink -f /usr/sbin/ip6tables | grep -q xtables-nft-multi
 
 RUN bundle config set without 'development rerun test'
 
