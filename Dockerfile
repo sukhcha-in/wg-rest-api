@@ -12,18 +12,16 @@ RUN apk add --no-cache \
     dpkg \
     dumb-init \
     iptables \
-    iptables-legacy \
     wireguard-tools \
     curl
 
-# Use iptables-legacy
-RUN update-alternatives --install \
-    /usr/sbin/iptables iptables \
-    /usr/sbin/iptables-legacy 10 --slave \
-    /usr/sbin/iptables-restore iptables-restore \
-    /usr/sbin/iptables-legacy-restore --slave \
-    /usr/sbin/iptables-save iptables-save \
-    /usr/sbin/iptables-legacy-save
+# iptables on the nftables backend (Alpine's default). The legacy backend
+# needs the host kernel's legacy NAT module (iptable_nat), which newer hosts
+# such as Ubuntu 26.04 no longer load, and a container cannot load modules:
+# wg-quick's PostUp then fails and it deletes wg0. nf_tables is what the host
+# already runs for Docker, so nothing has to change on the host.
+RUN iptables --version | grep -q nf_tables \
+    && ip6tables --version | grep -q nf_tables
 
 RUN bundle config set without 'development rerun test'
 
